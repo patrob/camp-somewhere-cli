@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "models": {
+    "plan": "gpt-5.6-terra-high",
+    "build": "gpt-5.6-luna-high",
+    "buildFallback": "gpt-5.6-luna-high",
+    "checker": "gpt-5.6-luna-high",
+    "triage": "gpt-5.6-terra-high"
+  },
+  "providers": {
+    "anthropic": false,
+    "ollama": false,
+    "openai": true
+  },
+  "route": "codex",
+  "efficiency": {
+    "maxReworkRounds": 3,
+    "perIssueCapUsd": 25
+  },
+  "merge": {
+    "auto": true,
+    "admin": true
+  },
+  "sandbox": {
+    "enabled": false
+  }
+}

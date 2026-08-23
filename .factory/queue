@@ -1,0 +1,18 @@
+# factory queue — "<lane> <issue#>", priority-ordered.
+# Lanes run in parallel; issues within a lane run serially.
+# Put issues that touch the same files in the same lane.
+# Example:
+#   app 61
+#   docs 66
+security 1
+security 2
+correctness 3
+correctness 4
+correctness 5
+testing 9
+testing 6
+ci 7
+ci 8
+ci 10
+architecture 11
+ux 12
