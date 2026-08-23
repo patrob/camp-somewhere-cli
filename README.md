@@ -34,7 +34,7 @@ Current feature:
 The repo uses xUnit and a 100% coverage gate.
 
 ```bash
-dotnet test /p:CollectCoverage=true /p:Threshold=100 /p:ThresholdType=line
+dotnet test /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:CoverletOutput=TestResults/coverage/ /p:Threshold=100 /p:ThresholdType=line
 ```
 
 Testcontainers is available for local-only integration tests as the CLI grows.
