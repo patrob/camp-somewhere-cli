@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ExcludeByAttribute>ExcludeFromCodeCoverageAttribute;GeneratedCodeAttribute;CompilerGeneratedAttribute</ExcludeByAttribute>
+    <ExcludeByFile>**/Program.cs,**/obj/**/*.cs</ExcludeByFile>
+  </PropertyGroup>
+</Project>

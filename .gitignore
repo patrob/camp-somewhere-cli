@@ -1,0 +1,11 @@
+bin/
+obj/
+TestResults/
+coverage/
+coverage.*
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
