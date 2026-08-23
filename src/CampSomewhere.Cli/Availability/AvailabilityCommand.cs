@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace CampSomewhere.Cli.Slices.Availability;
+namespace CampSomewhere.Cli.Availability;
 
 public sealed class AvailabilityCommand(
     IAvailabilityClient client,

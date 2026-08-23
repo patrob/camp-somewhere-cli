@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CampSomewhere.Cli.Slices.Availability;
+namespace CampSomewhere.Cli.Availability;
 
 public sealed record AvailabilityOptions(
     Park Park,

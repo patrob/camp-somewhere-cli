@@ -2,7 +2,7 @@ using System.Net;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace CampSomewhere.Cli.Slices.Availability;
+namespace CampSomewhere.Cli.Availability;
 
 public sealed record ParsedCampsite(
     string SiteNo,

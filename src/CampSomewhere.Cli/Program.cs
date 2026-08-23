@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using CampSomewhere.Cli.Slices.Availability;
+using CampSomewhere.Cli.Availability;
 
 namespace CampSomewhere.Cli;
 

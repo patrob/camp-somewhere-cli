@@ -1,4 +1,4 @@
-namespace CampSomewhere.Cli.Slices.Availability;
+namespace CampSomewhere.Cli.Availability;
 
 public static class ParkCatalog
 {

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Reflection;
-using CampSomewhere.Cli.Slices.Availability;
+using CampSomewhere.Cli.Availability;
 
 namespace CampSomewhere.Tests;
 

@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-namespace CampSomewhere.Cli.Slices.Availability;
+namespace CampSomewhere.Cli.Availability;
 
 public interface IConsole
 {

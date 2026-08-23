@@ -3,8 +3,8 @@
 Camp Somewhere is a .NET CLI for checking campsite availability without
 clicking through campground calendars.
 
-The first vertical slice targets Texas State Parks on the ReserveAmerica-backed
-site, starting with Guadalupe River State Park.
+The first feature targets Texas State Parks on the ReserveAmerica-backed site,
+starting with Guadalupe River State Park.
 
 ## Usage
 
@@ -22,12 +22,12 @@ Useful filters:
 
 ## Architecture
 
-The CLI uses vertical slices. Each feature owns its command parsing, application
-flow, transport boundary, parser, and tests.
+The CLI is organized by feature. Each feature owns its command parsing,
+application flow, transport boundary, parser, and tests.
 
-Current slice:
+Current feature:
 
-- `src/CampSomewhere.Cli/Slices/Availability`
+- `src/CampSomewhere.Cli/Availability`
 
 ## Tests and Coverage
 
