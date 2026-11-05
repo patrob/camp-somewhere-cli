@@ -143,3 +143,5 @@ public sealed record Park(
     decimal Longitude);
 
 public sealed class CliException(string message) : Exception(message);
+
+public sealed class ProviderLimitException(string message) : Exception(message);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Text;
 using CampSomewhere.Cli.Availability;
 
 namespace CampSomewhere.Tests;
@@ -144,6 +145,109 @@ public sealed class AvailabilitySliceTests
     }
 
     [Fact]
+    public async Task Client_rejects_excessive_reported_total_before_pagination()
+    {
+        var requests = new List<Uri>();
+        var handler = new StubHttpHandler(request =>
+        {
+            var requestUri = request.RequestUri!;
+            requests.Add(requestUri);
+            return requestUri.AbsolutePath.EndsWith("campgroundDetails.do", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<span id='resulttotal'>251</span>") };
+        });
+        using var httpClient = new HttpClient(handler);
+        var client = new ReserveAmericaAvailabilityClient(httpClient);
+        var options = AvailabilityOptions.Parse(["--park", "guadalupe", "--date", "2026-11-11"]);
+
+        var exception = await Assert.ThrowsAsync<ProviderLimitException>(() => client.SearchAsync(options, CancellationToken.None));
+
+        Assert.StartsWith("Provider data limit error:", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(requests, uri => uri.Query.Contains("startIdx=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Client_rejects_reported_total_outside_integer_range_as_provider_limit()
+    {
+        var handler = new StubHttpHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("campgroundDetails.do", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<span id='resulttotal'>2147483648</span>") });
+        using var httpClient = new HttpClient(handler);
+        var client = new ReserveAmericaAvailabilityClient(httpClient);
+        var options = AvailabilityOptions.Parse(["--park", "guadalupe", "--date", "2026-11-11"]);
+
+        var exception = await Assert.ThrowsAsync<ProviderLimitException>(() => client.SearchAsync(options, CancellationToken.None));
+
+        Assert.StartsWith("Provider data limit error:", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Client_rejects_calendar_response_with_excessive_declared_length()
+    {
+        var requests = new List<Uri>();
+        var oversizedCalendar = new string('x', 1_048_577);
+        var handler = new StubHttpHandler(request =>
+        {
+            var requestUri = request.RequestUri!;
+            requests.Add(requestUri);
+            return requestUri.AbsolutePath.EndsWith("campgroundDetails.do", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(oversizedCalendar, Encoding.UTF8, "text/html") };
+        });
+        using var httpClient = new HttpClient(handler);
+        var client = new ReserveAmericaAvailabilityClient(httpClient);
+        var options = AvailabilityOptions.Parse(["--park", "guadalupe", "--date", "2026-11-11"]);
+
+        var exception = await Assert.ThrowsAsync<ProviderLimitException>(() => client.SearchAsync(options, CancellationToken.None));
+
+        Assert.StartsWith("Provider response size error:", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, requests.Count);
+    }
+
+    [Fact]
+    public async Task Client_rejects_calendar_response_that_exceeds_limit_when_length_is_unknown()
+    {
+        var requests = new List<Uri>();
+        var content = new UnknownLengthContent(new byte[1_048_577]);
+        var handler = new StubHttpHandler(request =>
+        {
+            var requestUri = request.RequestUri!;
+            requests.Add(requestUri);
+            return requestUri.AbsolutePath.EndsWith("campgroundDetails.do", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
+        using var httpClient = new HttpClient(handler);
+        var client = new ReserveAmericaAvailabilityClient(httpClient);
+        var options = AvailabilityOptions.Parse(["--park", "guadalupe", "--date", "2026-11-11"]);
+
+        var exception = await Assert.ThrowsAsync<ProviderLimitException>(() => client.SearchAsync(options, CancellationToken.None));
+
+        Assert.StartsWith("Provider response size error:", exception.Message, StringComparison.Ordinal);
+        Assert.InRange(content.BytesRead, 1_048_576, 1_048_577);
+        Assert.Equal(2, requests.Count);
+    }
+
+    [Fact]
+    public async Task Client_falls_back_to_utf8_for_unknown_calendar_charset()
+    {
+        var content = new StringContent("<span id='resulttotal'>0</span>", Encoding.UTF8, "text/html");
+        content.Headers.ContentType!.CharSet = "not-a-real-charset";
+        var handler = new StubHttpHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("campgroundDetails.do", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        using var httpClient = new HttpClient(handler);
+        var client = new ReserveAmericaAvailabilityClient(httpClient);
+        var options = AvailabilityOptions.Parse(["--park", "guadalupe", "--date", "2026-11-11"]);
+
+        var result = await client.SearchAsync(options, CancellationToken.None);
+
+        Assert.Equal(0, result.FetchedSites);
+    }
+
+    [Fact]
     public async Task Command_prints_text_json_and_help()
     {
         var result = new AvailabilityResult(
@@ -270,5 +374,62 @@ public sealed class AvailabilitySliceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    private sealed class UnknownLengthContent(byte[] bytes) : HttpContent
+    {
+        public int BytesRead { get; private set; }
+
+        protected override Task<Stream> CreateContentReadStreamAsync() =>
+            Task.FromResult<Stream>(new CountingReadStream(bytes, count => BytesRead += count));
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new NotSupportedException();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class CountingReadStream(byte[] bytes, Action<int> recordBytes) : Stream
+    {
+        private int position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => bytes.Length;
+        public override long Position
+        {
+            get => position;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var amount = Math.Min(count, bytes.Length - position);
+            bytes.AsSpan(position, amount).CopyTo(buffer.AsSpan(offset, amount));
+            position += amount;
+            recordBytes(amount);
+            return amount;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var amount = Math.Min(buffer.Length, bytes.Length - position);
+            bytes.AsMemory(position, amount).CopyTo(buffer[..amount]);
+            position += amount;
+            recordBytes(amount);
+            return ValueTask.FromResult(amount);
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override Task FlushAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

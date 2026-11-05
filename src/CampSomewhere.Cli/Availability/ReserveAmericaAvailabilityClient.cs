@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 
 namespace CampSomewhere.Cli.Availability;
 
@@ -12,19 +13,37 @@ public interface IAvailabilityClient
 public sealed class ReserveAmericaAvailabilityClient(HttpClient httpClient) : IAvailabilityClient
 {
     private const string BaseUrl = "https://texasstateparks.reserveamerica.com";
+    private const int PageSize = 25;
+    private const int MaximumReportedTotal = 250;
+    private const int MaximumCalendarResponseBytes = 1_048_576;
+    private const int ReadChunkSize = 81_920;
 
     public async Task<AvailabilityResult> SearchAsync(AvailabilityOptions options, CancellationToken cancellationToken)
     {
         var calendarStart = DatePlanner.PreviousSaturday(options.ArrivalDate);
-        using var detailResponse = await httpClient.GetAsync(DetailUrl(options.Park), cancellationToken);
+        using var detailResponse = await httpClient.GetAsync(DetailUrl(options.Park), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         detailResponse.EnsureSuccessStatusCode();
         var cookies = CookieHeader(detailResponse.Headers);
 
         var firstPage = await GetCalendarPageAsync(options.Park, calendarStart, 0, cookies, cancellationToken);
         var pages = new List<string> { firstPage };
-        var total = ReserveAmericaHtmlParser.ParseTotal(firstPage) ?? 25;
+        int? parsedTotal;
+        try
+        {
+            parsedTotal = ReserveAmericaHtmlParser.ParseTotal(firstPage);
+        }
+        catch (Exception exception) when (exception is FormatException or OverflowException)
+        {
+            throw new ProviderLimitException("Provider data limit error: reported site total is outside the supported range.");
+        }
 
-        for (var startIndex = 25; startIndex < total; startIndex += 25)
+        var total = parsedTotal ?? PageSize;
+        if (total > MaximumReportedTotal)
+        {
+            throw new ProviderLimitException($"Provider data limit error: reported {total} sites exceeds the maximum of {MaximumReportedTotal}.");
+        }
+
+        for (var startIndex = PageSize; startIndex < total; startIndex += PageSize)
         {
             pages.Add(await GetCalendarPageAsync(options.Park, calendarStart, startIndex, cookies, cancellationToken));
         }
@@ -71,9 +90,59 @@ public sealed class ReserveAmericaAvailabilityClient(HttpClient httpClient) : IA
             request.Headers.Add("Cookie", cookies);
         }
 
-        using var response = await httpClient.SendAsync(request, cancellationToken);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(cancellationToken);
+        return await ReadResponseBodyAsync(response.Content, cancellationToken);
+    }
+
+    private static async Task<string> ReadResponseBodyAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength > MaximumCalendarResponseBytes)
+        {
+            throw new ProviderLimitException($"Provider response size error: calendar response declares more than {MaximumCalendarResponseBytes} bytes.");
+        }
+
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken);
+        using var body = new MemoryStream(MaximumCalendarResponseBytes);
+        var buffer = new byte[ReadChunkSize];
+
+        while (true)
+        {
+            var remaining = MaximumCalendarResponseBytes - checked((int)body.Length);
+            var bytesToRead = Math.Min(buffer.Length, remaining + 1);
+            var bytesRead = await stream.ReadAsync(buffer.AsMemory(0, bytesToRead), cancellationToken);
+            if (bytesRead is 0)
+            {
+                break;
+            }
+
+            if (bytesRead > remaining)
+            {
+                throw new ProviderLimitException($"Provider response size error: calendar response exceeds {MaximumCalendarResponseBytes} bytes.");
+            }
+
+            body.Write(buffer, 0, bytesRead);
+        }
+
+        return ResponseEncoding(content).GetString(body.GetBuffer(), 0, checked((int)body.Length));
+    }
+
+    private static Encoding ResponseEncoding(HttpContent content)
+    {
+        var charset = content.Headers.ContentType?.CharSet;
+        if (string.IsNullOrWhiteSpace(charset))
+        {
+            return Encoding.UTF8;
+        }
+
+        try
+        {
+            return Encoding.GetEncoding(charset);
+        }
+        catch (ArgumentException)
+        {
+            return Encoding.UTF8;
+        }
     }
 
     private static bool MatchesFilters(ParsedCampsite site, AvailabilityOptions options)

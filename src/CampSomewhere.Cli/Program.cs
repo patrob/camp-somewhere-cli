@@ -22,6 +22,11 @@ internal static class Program
             console.Write(AvailabilityCommand.Usage);
             return 2;
         }
+        catch (ProviderLimitException exception)
+        {
+            console.Error(exception.Message);
+            return 1;
+        }
         catch (HttpRequestException exception)
         {
             console.Error($"Network error: {exception.Message}");
